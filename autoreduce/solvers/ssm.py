@@ -1,7 +1,7 @@
 """Local sensitivity analysis solvers."""
 
 import numpy as np  # type: ignore
-from scipy.integrate import odeint, solve_ivp  # type: ignore
+from scipy.integrate import solve_ivp  # type: ignore
 from sympy import lambdify  # type: ignore
 
 from autoreduce.system.system import System
@@ -53,10 +53,10 @@ class SSM(System):
         #         return self.sensitivity_to_parameter(x, j, **kwargs)
         # initialize Z
         Z = np.zeros(self.n)
-        P_holder = self.params_values
+        P_holder = self.params_values.copy()
         # For each state
         for i in range(self.n):
-            P = P_holder
+            P = P_holder.copy()
             F = np.zeros((4, 1))  # For 4th order difference
             h = P[j] * 0.01  # Small parameter for this parameter
             # Gets O(4) central difference on dfi/dpj
@@ -103,7 +103,7 @@ class SSM(System):
         else:
             var = x
         # initialize J
-        J = [[0] * self.n] * len(var)
+        J = [[0] * len(var) for _ in range(self.n)]
         # Change this variable name P to params_values or something
         P = self.params_values
         if "set_params_as" in kwargs:
@@ -133,7 +133,7 @@ class SSM(System):
                 return jfun(x)
         # store the variable with respect to
         # which we approximate the differentiation (df/dvar)
-        X = var
+        X = var.copy()
         for i in range(self.n):
             for j, _ in enumerate(var):
                 # F = np.zeros( (4,1) )
@@ -141,7 +141,7 @@ class SSM(System):
                 h = 0.01
                 # Gets O(4) central difference on dfi/dvarj
                 if h != 0:
-                    var = X
+                    var = X.copy()
                     var[j] = X[j] + 2 * h
                     f = self.evaluate(
                         fun, var, P, u, set_params_as=set_params_as
@@ -188,64 +188,17 @@ class SSM(System):
         Use mode = 'accurate' for this object attribute
         to use accurate computations using numdifftools.
         """
-        if "mode" in kwargs:
-            if kwargs.get("mode") == "accurate_SSM":
-                return self.solve_extended_ode(**kwargs)
+        if kwargs.get("mode") == "accurate_SSM":
+            return self.solve_extended_ode(**kwargs)
 
-        def sens_func(t, x, J, Z):
-            """Evaluate the sensitivity ODE for a fixed Jacobian and Z term."""
-            # forms ODE to solve for sensitivity coefficient S
-            dsdt = J @ x + Z
-            return dsdt
+        from autoreduce.solvers.utils import get_ODE, solve_sensitivity
 
-        P = self.params_values
-        S0 = np.zeros(self.n)  # Initial value for S_i
-        SSM = np.zeros((len(self.timepoints), len(P), self.n))
-        # solve for all x's in timeframe set by timepoints
-        from autoreduce.solvers.utils import get_ODE, printProgressBar
+        self.xs = get_ODE(self, self.timepoints).solve_system()
+        self.SSM = solve_sensitivity(self, self.timepoints)
 
-        system_obj = self.get_system()
-        sol = get_ODE(system_obj, self.timepoints).solve_system().T
-        xs = sol
-        xs = np.reshape(xs, (len(self.timepoints), self.n))
-        self.xs = xs
-        # Solve for SSM at each time point
-        for k, _ in enumerate(self.timepoints):
-            # print('for timepoint',self.timepoints[k])
-            timepoints = self.timepoints[0 : k + 1]  # noqa: E203
-            if len(timepoints) == 1:
-                continue
-            # get the jacobian matrix
-            J = self.compute_J(xs[k, :], **kwargs)
-            # Solve for S = dx/dp for all x and all P
-            # (or theta, the parameters) at time point k
-            for j in range(len(P)):
-                printProgressBar(
-                    int(j + k * len(P)),
-                    len(self.timepoints) * len(P) - 1,
-                    prefix="SSM Progress:",
-                    suffix="Complete",
-                    length=50,
-                )
-                # print('for parameter',P[j])
-                # get the pmatrix
-                Zj = self.compute_Zj(xs[k, :], j, **kwargs)
-
-                # solve for S
-                def sens_func_ode(t, x):
-                    """Evaluate the sensitivity ODE closure passed to odeint."""
-                    return sens_func(t, x, J, Zj)
-
-                sol = odeint(sens_func_ode, S0, timepoints, tfirst=True)
-                S = sol
-                S = np.reshape(S, (len(timepoints), self.n))
-                SSM[k, j, :] = S[k, :]
-        self.SSM = SSM
         if normalize:
-            SSM = (
-                self.normalize_SSM()
-            )  # Identifiablity was estimated using an normalized SSM
-        return SSM
+            return self.normalize_SSM()
+        return self.SSM
 
     def normalize_SSM(self):
         """
