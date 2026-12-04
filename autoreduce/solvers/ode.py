@@ -61,6 +61,7 @@ class ODE(System):
         else:
             timing = False
         start_time = time.time()
+        kwargs.setdefault("mxstep", 10000)
         sol = odeint(
             lambda t, x: fun_ode(t, x, self.params_values),
             self.x_init,

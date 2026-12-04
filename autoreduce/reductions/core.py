@@ -236,14 +236,7 @@ class Reduce(System):
         S_hat = reduced_ssm.compute_SSM()
         reduced_sys.S = S_hat
         S_bar = np.concatenate((S, S_hat), axis=2)
-        S_bar = np.reshape(
-            S_bar,
-            (
-                len(timepoints_ssm),
-                self.n + reduced_sys.n,
-                len(self.params_values),
-            ),
-        )
+        S_bar = np.transpose(S_bar, (0, 2, 1))
         C_bar = np.concatenate((self.C, -1 * reduced_sys.C), axis=1)
         C_bar = np.reshape(
             C_bar, (np.shape(self.C)[0], (self.n + reduced_sys.n))

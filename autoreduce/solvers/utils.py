@@ -111,6 +111,7 @@ def solve_sensitivity(system_obj, timepoints, normalize=False, **kwargs):
             [f_eval, sensitivity_rhs.reshape(n_states * n_params)]
         )
 
+    kwargs.setdefault("mxstep", 10000)
     solution = odeint(extended_rhs, y0, timepoints, tfirst=True, **kwargs)
     state_solution = solution[:, :n_states]
     sensitivities = solution[:, n_states:].reshape(
